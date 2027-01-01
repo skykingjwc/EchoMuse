@@ -830,7 +830,11 @@ jobs:
       - name: Package Majel test builds
         if: ${{ github.repository == 'skykingjwc/EchoMuse' && github.event_name == 'pull_request' && github.head_ref == 'feature/custom-notification-sounds' }}
         run: |
-          (cd device/build && sha256sum server > server.sha256)
+          # The compiler container owns device/build; stage in a runner-owned directory.
+          mkdir -p test-device
+          install -m 0755 device/build/server test-device/server
+          (cd test-device && sha256sum server > server.sha256)
+          (cd test-device && sha256sum -c server.sha256)
           sh controller/tools/make_dev_addon.sh
           test -f dist/echomuse-dev/config.yaml
       - name: Upload test device firmware
@@ -839,8 +843,8 @@ jobs:
         with:
           name: echomuse-device-dev
           path: |
-            device/build/server
-            device/build/server.sha256
+            test-device/server
+            test-device/server.sha256
           if-no-files-found: error
           retention-days: 14
       - name: Upload test controller add-on
