@@ -828,7 +828,7 @@ jobs:
             echo "::error::emOS armv7a init is not statically linked"; exit 1; }
       # Fork-only test artifacts: no release, image push or deployment.
       - name: Package Majel test builds
-        if: ${{ github.repository == 'skykingjwc/EchoMuse' && github.event_name == 'pull_request' && github.head_ref == 'feature/custom-notification-sounds' }}
+        if: ${{ github.repository == 'skykingjwc/EchoMuse' && github.event_name == 'pull_request' && (github.head_ref == 'feature/custom-notification-sounds' || github.head_ref == 'test/majel-sounds-and-ring-colors') }}
         run: |
           # The compiler container owns device/build; stage in a runner-owned directory.
           mkdir -p test-device
@@ -838,7 +838,7 @@ jobs:
           sh controller/tools/make_dev_addon.sh
           test -f dist/echomuse-dev/config.yaml
       - name: Upload test device firmware
-        if: ${{ github.repository == 'skykingjwc/EchoMuse' && github.event_name == 'pull_request' && github.head_ref == 'feature/custom-notification-sounds' }}
+        if: ${{ github.repository == 'skykingjwc/EchoMuse' && github.event_name == 'pull_request' && (github.head_ref == 'feature/custom-notification-sounds' || github.head_ref == 'test/majel-sounds-and-ring-colors') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: echomuse-device-dev
@@ -848,7 +848,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Upload test controller add-on
-        if: ${{ github.repository == 'skykingjwc/EchoMuse' && github.event_name == 'pull_request' && github.head_ref == 'feature/custom-notification-sounds' }}
+        if: ${{ github.repository == 'skykingjwc/EchoMuse' && github.event_name == 'pull_request' && (github.head_ref == 'feature/custom-notification-sounds' || github.head_ref == 'test/majel-sounds-and-ring-colors') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: echomuse-controller-dev
