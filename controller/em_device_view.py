@@ -249,6 +249,7 @@ def merge_device(row, boot: dict | None = None) -> dict:
         "owwLocalCapable": getattr(live, "oww_local_capable", False) if live else False,
         "listen":          _listen_json(live) if live else None,
         "wakeCueCapable": getattr(live, "wake_cue_capable", False) if live else False,
+        "notificationCuesCapable": getattr(live, "notification_cues_capable", False) if live else False,
         "followUpTimeoutCapable": getattr(live, "follow_up_timeout_capable", False) if live else False,
         "volumeCueCapable": getattr(live, "volume_cue_capable", False) if live else False,
         "wakeMicCapable": getattr(live, "wake_mic_capable", False) if live else False,
@@ -303,6 +304,7 @@ def merge_device(row, boot: dict | None = None) -> dict:
             "ambient_light" in (getattr(live, "capabilities", []) or []) if live else False,
         "board": em_state.boards.get(device_id, ""),  # which mics to offer
         "sshCapable": "ssh" in (getattr(live, "capabilities", []) or []) if live else False,
+        "ledDirectionColorCapable": "led_direction_color" in (getattr(live, "capabilities", []) or []) if live else False,
         "wakeWord2Capable": "wake_word_2" in (getattr(live, "capabilities", []) or []) if live else False,
         # WiFi change state (survives the reconnect a change causes)
         "wifi":             wifi_state(device_id),

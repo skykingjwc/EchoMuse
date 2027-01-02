@@ -56,6 +56,15 @@ DEFAULT_DEVICE_CONFIG = {
     # first, because the ring is the only other sign the Echo is listening.
     "wakeSound":        False,
     "wakeSoundLevel":   "medium",   # quiet / medium / loud, played by the Echo
+    "notificationWake": "",
+    "notificationProcessing": "",
+    "notificationCompletion": "",
+    "notificationError": "",
+    "notificationProcessingEnabled": True,
+    "notificationCompletionEnabled": True,
+    "notificationErrorEnabled": True,
+    "notificationVolume": 70,
+    "notificationDelayMs": 750,
     # followUpTimeoutS: how long the Echo waits for an answer to begin when
     # Home Assistant asks a follow-up question (#1400), 1-15. Sent with each
     # follow-up's mic_start, so a wake or a button press keeps its 5 seconds.
@@ -308,6 +317,11 @@ DEFAULT_DEVICE_CONFIG = {
     "ledScene":         "standard",
     "ledListenColor":   "#00b400",
     "ledThinkColor":    "#00c800",
+    "ledDirectionColor": "",  # empty inherits the selected scene
+    "ledResponseColor": "",  # empty inherits the selected scene
+    "ledCompletionColor": "",  # empty inherits the selected scene
+    "ledErrorColor": "",  # empty inherits the selected scene
+    "ledNoSpeechColor": "",  # empty inherits the selected scene
     "ledFestive":       False,
     # Opt-in accessibility feedback for volume changes made from HA, the
     # dashboard, automations, or another remote source. Physical buttons show

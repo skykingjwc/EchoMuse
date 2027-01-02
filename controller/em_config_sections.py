@@ -50,6 +50,8 @@ SECTIONS: dict[str, dict] = {
         "label": "Ring",
         "keys": [
             "ledScene", "ledListenColor", "ledThinkColor",
+            "ledDirectionColor", "ledResponseColor", "ledCompletionColor",
+            "ledErrorColor", "ledNoSpeechColor",
             "ledFestive", "remoteVolumeArc",
             "meterAttack", "meterDecay", "meterFloor",
             "meterGamma", "meterRef", "meterCurve",
@@ -76,6 +78,13 @@ SECTIONS: dict[str, dict] = {
     "sendspin": {
         "label": "Sendspin",
         "keys": ["sendspinEnabled", "sendspinUnpaired"],
+    },
+    "notifications": {
+        "label": "Notification sounds",
+        "keys": ["notificationWake", "notificationProcessing", "notificationCompletion",
+                 "notificationError", "notificationProcessingEnabled",
+                 "notificationCompletionEnabled", "notificationErrorEnabled",
+                 "notificationVolume", "notificationDelayMs"],
     },
 }
 

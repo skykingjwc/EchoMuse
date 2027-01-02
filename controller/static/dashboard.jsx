@@ -2653,8 +2653,10 @@ function Detail({ device, token, onClose, onApprove, isAdmin, globalConfig, onDe
                 localCapable={!device.connected || !!device.owwLocalCapable}
                 listen={device.connected ? device.listen : null}
                 wakeCueCapable={!device.connected || !!device.wakeCueCapable}
+                notificationCuesCapable={!device.connected || !!device.notificationCuesCapable}
                 followUpTimeoutCapable={!device.connected || !!device.followUpTimeoutCapable}
                 wakeWord2Capable={!device.connected || !!device.wakeWord2Capable}
+                ledDirectionColorCapable={!device.connected || !!device.ledDirectionColorCapable}
                 volumeCueCapable={!device.connected || !!device.volumeCueCapable}
                 remoteVolumeArcCapable={!device.connected || !!device.remoteVolumeArcCapable}
                 responseLevelCapable={!device.connected || !!device.responseLevelCapable}
@@ -10172,10 +10174,11 @@ const CONFIG_SECTIONS = {
   "playback": ["eqBands", "eqLoudness", "duckDb", "responseLevel", "limiterEnabled", "limiterThreshold", "limiterRelease", "bassGuardEnabled", "bassGuardDb", "streamReply", "volumeButtonSound"],
   "wakeword": ["owwModel", "owwThreshold", "owwModel2", "owwThreshold2", "owwSpeexNs", "bargeInEnabled", "bargeInThreshold", "wakeArbitrationMs", "owwOnDevice", "wakeSound", "wakeSoundLevel", "followUpTimeoutS", "wakeClipCapture", "wakeClipMinScore", "wakeClipKeep"],
   "microphones": ["adcMicpga", "adcDigitalGain", "micGainDb", "beamformingEnabled", "beamAngle", "wakeMic", "aecEnabled", "aecDelayMs", "aecTailMs", "aecRefSource", "nsAsr", "saveUtterances"],
-  "ring": ["ledScene", "ledListenColor", "ledThinkColor", "ledFestive", "remoteVolumeArc", "meterAttack", "meterDecay", "meterFloor", "meterGamma", "meterRef", "meterCurve"],
+  "ring": ["ledScene", "ledListenColor", "ledThinkColor", "ledDirectionColor", "ledResponseColor", "ledCompletionColor", "ledErrorColor", "ledNoSpeechColor", "ledFestive", "remoteVolumeArc", "meterAttack", "meterDecay", "meterFloor", "meterGamma", "meterRef", "meterCurve"],
   "advanced": ["agcEnabled", "vadThreshold", "vadSpeechMs", "vadSilenceMs", "buttonSingleTapEvent", "buttonMultiTapMs", "consolePassword", "consoleTimeoutMin", "controllerEndpoints"],
   "bluetooth": ["bleProxyEnabled", "bleProxyConnections"],
-  "sendspin": ["sendspinEnabled", "sendspinUnpaired"]
+  "sendspin": ["sendspinEnabled", "sendspinUnpaired"],
+  "notifications": ["notificationWake", "notificationProcessing", "notificationCompletion", "notificationError", "notificationProcessingEnabled", "notificationCompletionEnabled", "notificationErrorEnabled", "notificationVolume", "notificationDelayMs"]
 };
 
 // Display labels for the section ids, and the reverse key -> section index
@@ -10183,6 +10186,7 @@ const CONFIG_SECTIONS = {
 const SECTION_LABELS = {
   playback: 'Playback', wakeword: 'Wake word', microphones: 'Microphones',
   ring: 'Ring', advanced: 'Advanced', bluetooth: 'Bluetooth', sendspin: 'Sendspin',
+  notifications: 'Notification sounds',
 };
 const KEY_SECTION = {};
 Object.entries(CONFIG_SECTIONS).forEach(([sid, keys]) => {
@@ -10402,6 +10406,89 @@ function _wakeMicChoices(board) {
   };
 }
 
+// Clips are converted in the browser to a bounded, portable PCM16 payload.
+// The config API and firmware independently enforce the same three-second limit.
+function cueBase64(bytes) {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 8192)
+    binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(binary);
+}
+
+async function readNotificationWav(file) {
+  if (!file || !/\.wav$/i.test(file.name) || file.size > 2 * 1024 * 1024)
+    throw new Error('Choose a WAV file under 2 MB.');
+  const data = await file.arrayBuffer();
+  const header = new Uint8Array(data, 0, Math.min(12, data.byteLength));
+  if (header.length !== 12 || String.fromCharCode(...header.slice(0,4)) !== 'RIFF'
+      || String.fromCharCode(...header.slice(8,12)) !== 'WAVE')
+    throw new Error('Not a RIFF WAV file.');
+  const ctx = new AudioContext();
+  let decoded;
+  try { decoded = await ctx.decodeAudioData(data); }
+  finally { await ctx.close(); }
+  if (!decoded.duration || decoded.duration > 3)
+    throw new Error('Choose a notification sound no longer than 3 seconds.');
+  const offline = new OfflineAudioContext(1, Math.ceil(decoded.duration * 16000), 16000);
+  const source = offline.createBufferSource();
+  source.buffer = decoded;
+  source.connect(offline.destination);
+  source.start();
+  const samples = (await offline.startRendering()).getChannelData(0);
+  const bytes = new Uint8Array(samples.length * 2);
+  const view = new DataView(bytes.buffer);
+  for (let i = 0; i < samples.length; ++i)
+    view.setInt16(i * 2, Math.round(Math.max(-1, Math.min(1, samples[i])) * 32767), true);
+  return cueBase64(bytes);
+}
+
+function notificationPreview(encoded) {
+  if (!encoded) return undefined;
+  let pcm;
+  try { pcm = atob(encoded); } catch { return undefined; }
+  if (pcm.length > 96000 || pcm.length % 2) return undefined;
+  const bytes = new Uint8Array(44 + pcm.length);
+  const view = new DataView(bytes.buffer);
+  const write = (offset, str) => [...str].forEach((c, i) => bytes[offset+i] = c.charCodeAt(0));
+  write(0, 'RIFF'); view.setUint32(4, bytes.length-8, true);
+  write(8, 'WAVE'); write(12, 'fmt '); view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, 16000, true); view.setUint32(28, 32000, true);
+  view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+  write(36, 'data'); view.setUint32(40, pcm.length, true);
+  for (let i = 0; i < pcm.length; ++i) bytes[44+i] = pcm.charCodeAt(i);
+  return 'data:audio/wav;base64,' + cueBase64(bytes);
+}
+
+function NotificationSound({label, description, value, disabled, onChange, enabled, onToggle}) {
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const preview = React.useMemo(() => notificationPreview(value), [value]);
+  const upload = async e => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file || disabled) return;
+    setBusy(true); setError('');
+    try { onChange(await readNotificationWav(file)); }
+    catch (err) { setError(err.message || 'Could not read WAV.'); }
+    finally { setBusy(false); }
+  };
+  return <div style={{ marginBottom: 'var(--space-12)' }}>
+    {onToggle ? <Toggle label={label} sub={description} value={enabled}
+      disabled={disabled} onChange={onToggle}/> :
+      <div><strong>{label}</strong><div>{description}</div></div>}
+    <div style={{display:'flex', alignItems:'center', gap:'var(--space-4)', flexWrap:'wrap'}}>
+      <input aria-label={label + ' WAV'} type="file" accept=".wav,audio/wav"
+        disabled={disabled || busy} onChange={upload}/>
+      {value && <button type="button" disabled={disabled || busy}
+        onClick={() => { setError(''); onChange(''); }}>Remove custom sound</button>}
+      {busy && <span>Converting…</span>}
+      {preview && <audio controls preload="none" src={preview} style={{maxWidth:'100%'}}/>}
+    </div>
+    {error && <div role="alert" style={{color:'var(--error)'}}>{error}</div>}
+  </div>;
+}
+
 function DeviceConfigForm({ config, onChange, disabled, sections, onScopeChange,
                             shadowCapable = true, mixCapable = true,
                             holdCapable = true, triggerCapable = true,
@@ -10409,6 +10496,8 @@ function DeviceConfigForm({ config, onChange, disabled, sections, onScopeChange,
                             hwEchoRef = false, hwRefCapable = true,
                             emosFleet = true, wakeCueCapable = true, followUpTimeoutCapable = true,
                             wakeWord2Capable = true,
+                            ledDirectionColorCapable = true,
+                            notificationCuesCapable = true,
                             volumeCueCapable = true,
                             remoteVolumeArcCapable = true,
                             responseLevelCapable = true,
@@ -11099,6 +11188,27 @@ function DeviceConfigForm({ config, onChange, disabled, sections, onScopeChange,
                   <div style={{ fontFamily: mono, fontSize: 'var(--fs-xs)', color: 'var(--muted)' }}>spinner while processing</div>
                 </div>
               </div>
+              {[
+                ['ledDirectionColor', 'Beam direction', ledDirectionColorCapable ? 'direction marker while listening; unset brightens toward white' : 'needs newer firmware on this Echo', '#ffffff', !ledDirectionColorCapable],
+                ['ledResponseColor', 'Responding', 'audio-level ring during spoken replies', config.ledThinkColor ?? '#00c800', false],
+                ['ledCompletionColor', 'Completion', 'steady cue when a turn completes silently', config.ledThinkColor ?? '#00c800', false],
+                ['ledErrorColor', 'Error', 'fast pulse on a voice pipeline failure', config.ledThinkColor ?? '#00c800', false],
+                ['ledNoSpeechColor', 'No speech', 'slow pulse when no speech was detected', config.ledThinkColor ?? '#00c800', false],
+              ].map(([key, label, help, fallback, unsupported]) => {
+                const hasOverride = /^#[0-9a-f]{6}$/i.test(config[key] || '');
+                return <div key={key} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', marginBottom: 'var(--space-5)' }}>
+                  <input type="color" aria-label={label + ' color'} value={hasOverride ? config[key] : fallback}
+                    disabled={disabled || unsupported} onChange={e => set(key, e.target.value)}
+                    style={{ width: 36, height: 28, padding: 0, border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', background: 'none', cursor: 'pointer' }}/>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontFamily: "var(--font-sans)", fontSize: 'var(--fs-base)', fontWeight: 600 }}>{label}</div>
+                    <div style={{ fontFamily: mono, fontSize: 'var(--fs-xs)', color: 'var(--muted)' }}>{help}</div>
+                  </div>
+                  {hasOverride
+                    ? <Pill small disabled={disabled || unsupported} onClick={() => set(key, '')}>Use default</Pill>
+                    : <Pill small disabled={disabled || unsupported} onClick={() => set(key, fallback)}>Customize</Pill>}
+                </div>;
+              })}
             </div>
           )}
         </div>
@@ -11244,6 +11354,36 @@ function DeviceConfigForm({ config, onChange, disabled, sections, onScopeChange,
             disabled={!sendspinCapable || !(config.sendspinEnabled ?? false)}
             value={config.sendspinUnpaired ?? false}
             onChange={v => set('sendspinUnpaired', v)}/>
+        </div>
+      </Stage>
+
+      <Stage n="08" title="Notification sounds"
+        scope={scopeEl('notifications')} dim={secStyle('notifications')}
+        desc="Custom WAV cues played locally on the Echo. Up to 3 seconds each. Empty wake uses the stock tone; other empty cues are silent.">
+        {!notificationCuesCapable && <div>Needs newer firmware on this Echo.</div>}
+        <div style={inputStyle}>
+          <NotificationSound label="Wake" description="Wake word accepted. Uses the Wake sound toggle in the Wake word section."
+            value={config.notificationWake || ''}
+            disabled={disabled || !isLocal('notifications') || !notificationCuesCapable}
+            onChange={v => set('notificationWake', v)}/>
+          {[
+            ['Processing', 'Still thinking after the delay'],
+            ['Completion', 'Recognized request ended without a spoken response'],
+            ['Error', 'Voice pipeline failure (not silence or a duplicate wake)'],
+          ].map(([name, desc]) => <NotificationSound key={name} label={name} description={desc}
+            value={config['notification'+name] || ''}
+            enabled={config['notification'+name+'Enabled'] ?? true}
+            disabled={disabled || !isLocal('notifications') || !notificationCuesCapable}
+            onToggle={v => set('notification'+name+'Enabled', v)}
+            onChange={v => set('notification'+name, v)}/>)}
+          <Slider label="Processing delay" sub="Fast replies play no processing sound"
+            value={config.notificationDelayMs ?? 750} min={0} max={2000} step={50} unit="ms"
+            disabled={!notificationCuesCapable} formatValue={v => Math.round(v)}
+            onChange={v => set('notificationDelayMs', Math.round(v))}/>
+          <Slider label="Custom notification volume" sub="Independent of music volume; stock wake tone retains its own level"
+            value={config.notificationVolume ?? 70} min={0} max={100} step={5} unit="%"
+            disabled={!notificationCuesCapable} formatValue={v => Math.round(v)}
+            onChange={v => set('notificationVolume', Math.round(v))}/>
         </div>
       </Stage>
     </div>

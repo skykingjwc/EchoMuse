@@ -735,6 +735,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: true  # GoTinyAlsa replace directive in device/go.mod
+          fetch-depth: 0  # Versioned test builds need the device and controller tags.
       # THE ONLY JOB THAT EXERCISES THE COMPILER THE FIRMWARE ACTUALLY SHIPS
       # FROM. Every other Go job here runs on amd64 with GitHub's toolchain,
       # which device/CLAUDE.md already notes proves nothing about this image:
@@ -752,7 +753,7 @@ jobs:
       # compiler pin still needs a real device in the loop.
       - name: Build compiler image
         run: docker build -t echomuse-compiler device/compiler/
-      - name: Build firmware
+      - name: Vet firmware
         # go vet runs here because cmd/ imports internal/bindings/mic, whose
         # every file is //go:build server: on a host `go vet ./cmd/...` fails
         # with "build constraints exclude all Go files", so cmd/ was outside
@@ -764,7 +765,10 @@ jobs:
             -v "$PWD/device":/sdk \
             -v "$PWD/GoTinyAlsa":/GoTinyAlsa \
             echomuse-compiler \
-            -c "cd /sdk && go vet -tags server ./cmd/... && go build -tags server -o build/server ./cmd/"
+            -c "cd /sdk && go vet -tags server ./cmd/..."
+      - name: Build firmware with release version metadata
+        working-directory: device
+        run: bash compile.sh
       - name: Check it is an ARM binary
         # A build that silently produced a host binary would pass the step
         # above and ship something the hardware cannot run.
@@ -822,6 +826,35 @@ jobs:
             echo "::error::emOS armv7a init is not a 32-bit ARM binary"; exit 1; }
           file emos/build/init32 | grep -q "statically linked" || {
             echo "::error::emOS armv7a init is not statically linked"; exit 1; }
+      # Fork-only test artifacts: no release, image push or deployment.
+      - name: Package Majel test builds
+        if: ${{ github.repository == 'skykingjwc/EchoMuse' && github.event_name == 'pull_request' && (github.head_ref == 'feature/custom-notification-sounds' || github.head_ref == 'test/majel-sounds-and-ring-colors') }}
+        run: |
+          # The compiler container owns device/build; stage in a runner-owned directory.
+          mkdir -p test-device
+          install -m 0755 device/build/server test-device/server
+          (cd test-device && sha256sum server > server.sha256)
+          (cd test-device && sha256sum -c server.sha256)
+          sh controller/tools/make_dev_addon.sh
+          test -f dist/echomuse-dev/config.yaml
+      - name: Upload test device firmware
+        if: ${{ github.repository == 'skykingjwc/EchoMuse' && github.event_name == 'pull_request' && (github.head_ref == 'feature/custom-notification-sounds' || github.head_ref == 'test/majel-sounds-and-ring-colors') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: echomuse-device-dev
+          path: |
+            test-device/server
+            test-device/server.sha256
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload test controller add-on
+        if: ${{ github.repository == 'skykingjwc/EchoMuse' && github.event_name == 'pull_request' && (github.head_ref == 'feature/custom-notification-sounds' || github.head_ref == 'test/majel-sounds-and-ring-colors') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: echomuse-controller-dev
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
 
   emos-checks:
     name: emOS init checks (ring and password)
